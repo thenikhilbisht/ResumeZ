@@ -52,7 +52,7 @@ export default function AdminLoginPage() {
         );
       } else if (err.status === 503) {
         setErrorMessage(
-          'Admin portal is currently disabled or unconfigured on this backend.'
+          'Admin portal is unconfigured on this backend. Please configure ADMIN_EMAIL and ADMIN_PASSWORD in your backend environment.'
         );
       } else if (err.status === 401) {
         setErrorMessage('Invalid administrator credentials.');

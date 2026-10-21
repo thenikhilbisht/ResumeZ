@@ -16,11 +16,24 @@ class Settings(BaseSettings):
     cors_origins: str = ""
 
     database_url: str = ""
+    # Gemini AI Settings
     gemini_api_key: SecretStr = SecretStr("")
-    gemini_model: str = "gemini-3.8-flash"
+    gemini_model: str = "gemini-3.5-flash-lite"
     gemini_timeout_seconds: float = 20.0
     gemini_max_retries: int = 2
     gemini_rate_limit_per_minute: int = 15
+
+    # Agent Router Settings (Alternative & Fallback AI Provider)
+    agent_router_api_key: SecretStr = SecretStr("")
+    agent_router_api_keys: str = ""  # Multi-key support (comma-separated list)
+    agent_router_base_url: str = "https://agentrouter.org/v1"
+    agent_router_model: str = "deepseek-v4-flash"
+    agent_router_timeout_seconds: float = 25.0
+    agent_router_max_retries: int = 2
+
+    # Global AI Provider Selection: 'auto' (Gemini with Agent Router fallback), 'gemini', or 'agent_router'
+    ai_provider: str = "auto"
+
     jwt_secret_key: SecretStr = SecretStr("")
 
     # GitHub Profile Analyzer Settings

@@ -17,14 +17,22 @@ from app.core.security import (
 )
 from app.models import Resume, User
 from app.schemas.admin import (
+    AdminAddKeyRequest,
+    AdminAIKeyItem,
+    AdminAIKeysResponse,
+    AdminCheckExhaustedRequest,
+    AdminCheckExhaustedResponse,
     AdminLoginRequest,
     AdminOverviewStats,
     AdminProfileResponse,
+    AdminSetActiveKeyRequest,
+    AdminSetProviderRequest,
     AdminSystemStatus,
     AdminTokenResponse,
     AdminUserItem,
     AdminUsersResponse,
 )
+from app.services.agent_router_service import AgentRouterService
 
 admin_router = APIRouter(prefix="/admin", tags=["admin"])
 
@@ -298,4 +306,190 @@ def get_system_status(
         "server_time": datetime.now(timezone.utc),
         "gemini_configured": bool(settings.gemini_api_key.get_secret_value().strip()),
         "github_configured": bool(settings.github_token.get_secret_value().strip()),
+        "agent_router_configured": AgentRouterService.is_available(),
+        "ai_provider": AgentRouterService.get_active_provider(),
     }
+
+
+# ---------------------------------------------------------------------------
+# Admin AI Provider & Multi-Key Management
+# ---------------------------------------------------------------------------
+@admin_router.get(
+    "/ai/keys",
+    response_model=AdminAIKeysResponse,
+    summary="List configured AI keys (masked) and active provider",
+)
+def get_ai_keys(
+    current_admin: dict = Depends(get_current_admin),
+):
+    """
+    Returns masked keys and provider status for administrator monitoring.
+    Never exposes raw API keys.
+    """
+    masked = AgentRouterService.get_masked_keys()
+    items = [
+        AdminAIKeyItem(
+            index=k["index"],
+            masked_key=k["masked_key"],
+            is_active=k["is_active"],
+        )
+        for k in masked
+    ]
+    return {
+        "keys": items,
+        "active_provider": AgentRouterService.get_active_provider(),
+        "model": settings.agent_router_model,
+        "base_url": settings.agent_router_base_url,
+        "total_keys": len(items),
+    }
+
+
+@admin_router.post(
+    "/ai/keys",
+    response_model=AdminAIKeysResponse,
+    summary="Add or update an Agent Router API key",
+)
+def add_ai_key(
+    payload: AdminAddKeyRequest,
+    current_admin: dict = Depends(get_current_admin),
+):
+    """
+    Adds a new Agent Router API key to the active rotation pool.
+    Validates key validity against Agent Router before saving.
+    """
+    new_key = payload.key.strip()
+    if not new_key:
+        raise HTTPException(status_code=400, detail="API key cannot be empty.")
+
+    # Validate key before committing to memory
+    diag = AgentRouterService.check_key_exhausted(new_key)
+    if not diag.get("valid"):
+        raise HTTPException(
+            status_code=400,
+            detail=f"API key validation failed: {diag.get('message', 'Key was rejected by Agent Router.')}",
+        )
+
+    current_keys = list(AgentRouterService.get_configured_keys())
+    if new_key not in current_keys:
+        current_keys.append(new_key)
+    AgentRouterService.set_runtime_keys(current_keys)
+
+    if payload.set_as_active:
+        new_idx = current_keys.index(new_key)
+        AgentRouterService.set_active_key_index(new_idx)
+
+    masked = AgentRouterService.get_masked_keys()
+    items = [
+        AdminAIKeyItem(
+            index=k["index"],
+            masked_key=k["masked_key"],
+            is_active=k["is_active"],
+        )
+        for k in masked
+    ]
+    return {
+        "keys": items,
+        "active_provider": AgentRouterService.get_active_provider(),
+        "model": settings.agent_router_model,
+        "base_url": settings.agent_router_base_url,
+        "total_keys": len(items),
+    }
+
+
+@admin_router.post(
+    "/ai/keys/active",
+    response_model=AdminAIKeysResponse,
+    summary="Switch active Agent Router key index",
+)
+def set_active_ai_key(
+    payload: AdminSetActiveKeyRequest,
+    current_admin: dict = Depends(get_current_admin),
+):
+    """Changes which key is currently designated as primary in rotation."""
+    keys = AgentRouterService.get_configured_keys()
+    if payload.index < 0 or payload.index >= len(keys):
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invalid key index {payload.index}. Total configured keys: {len(keys)}.",
+        )
+
+    AgentRouterService.set_active_key_index(payload.index)
+    masked = AgentRouterService.get_masked_keys()
+    items = [
+        AdminAIKeyItem(
+            index=k["index"],
+            masked_key=k["masked_key"],
+            is_active=k["is_active"],
+        )
+        for k in masked
+    ]
+    return {
+        "keys": items,
+        "active_provider": AgentRouterService.get_active_provider(),
+        "model": settings.agent_router_model,
+        "base_url": settings.agent_router_base_url,
+        "total_keys": len(items),
+    }
+
+
+@admin_router.post(
+    "/ai/provider",
+    summary="Update active AI provider mode",
+)
+def set_ai_provider(
+    payload: AdminSetProviderRequest,
+    current_admin: dict = Depends(get_current_admin),
+):
+    """Sets AI provider routing mode ('auto', 'gemini', or 'agent_router')."""
+    AgentRouterService.set_active_provider(payload.provider)
+    return {
+        "message": f"AI provider successfully switched to '{payload.provider}'.",
+        "active_provider": AgentRouterService.get_active_provider(),
+    }
+
+
+@admin_router.post(
+    "/ai/check-exhausted",
+    response_model=AdminCheckExhaustedResponse,
+    summary="Live diagnostic check if an Agent Router key is exhausted",
+)
+def check_key_exhausted_endpoint(
+    payload: AdminCheckExhaustedRequest,
+    current_admin: dict = Depends(get_current_admin),
+):
+    """
+    Performs a live, lightweight probe to verify if the key is valid,
+    rate-limited, or out of balance/quota.
+    Never exposes raw secret credentials.
+    """
+    keys = AgentRouterService.get_configured_keys()
+    if not keys:
+        raise HTTPException(
+            status_code=400,
+            detail="No Agent Router API keys are configured to test.",
+        )
+
+    target_idx = payload.key_index if payload.key_index is not None else AgentRouterService._active_key_index
+    if target_idx < 0 or target_idx >= len(keys):
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invalid key index {target_idx}. Range: 0 to {len(keys) - 1}.",
+        )
+
+    target_key = keys[target_idx]
+    result = AgentRouterService.check_key_exhausted(target_key)
+
+    masked_list = AgentRouterService.get_masked_keys()
+    masked_key_str = masked_list[target_idx]["masked_key"] if target_idx < len(masked_list) else "***"
+
+    return {
+        "valid": result.get("valid", False),
+        "exhausted": result.get("exhausted", False),
+        "status": result.get("status", "unknown"),
+        "latency_ms": result.get("latency_ms"),
+        "message": result.get("message", ""),
+        "target_model": result.get("target_model"),
+        "details": result.get("details"),
+        "masked_key": masked_key_str,
+    }
+

@@ -28,12 +28,24 @@ export default function AdminDashboardPage() {
   const { adminUser, logout } = useAdminAuth();
 
   // Tab State
-  const [activeTab, setActiveTab] = useState('overview'); // 'overview' | 'users' | 'system'
+  const [activeTab, setActiveTab] = useState('overview'); // 'overview' | 'users' | 'system' | 'ai'
 
   // Overview Stats State
   const [stats, setStats] = useState(null);
   const [statsLoading, setStatsLoading] = useState(true);
   const [statsError, setStatsError] = useState('');
+
+  // AI Keys & Provider State
+  const [aiData, setAiData] = useState(null);
+  const [aiLoading, setAiLoading] = useState(true);
+  const [aiError, setAiError] = useState('');
+  const [newKeyInput, setNewKeyInput] = useState('');
+  const [newKeyActive, setNewKeyActive] = useState(false);
+  const [addKeyLoading, setAddKeyLoading] = useState(false);
+  const [addKeySuccess, setAddKeySuccess] = useState('');
+  const [exhaustedLoading, setExhaustedLoading] = useState({});
+  const [exhaustedResults, setExhaustedResults] = useState({});
+  const [providerChanging, setProviderChanging] = useState(false);
 
   // User Management State
   const [users, setUsers] = useState([]);
@@ -112,15 +124,86 @@ export default function AdminDashboardPage() {
     }
   }, []);
 
+  // Load AI Keys & Provider Settings
+  const fetchAiData = useCallback(async () => {
+    setAiLoading(true);
+    setAiError('');
+    try {
+      const data = await adminApi.ai.getKeys();
+      setAiData(data);
+    } catch (err) {
+      setAiError(err.message || 'Failed to fetch AI provider keys.');
+    } finally {
+      setAiLoading(false);
+    }
+  }, []);
+
+  const handleAddKey = async (e) => {
+    e.preventDefault();
+    if (!newKeyInput.trim()) return;
+    setAddKeyLoading(true);
+    setAddKeySuccess('');
+    setAiError('');
+    try {
+      const updated = await adminApi.ai.addKey(newKeyInput.trim(), newKeyActive);
+      setAiData(updated);
+      setNewKeyInput('');
+      setNewKeyActive(false);
+      setAddKeySuccess('Agent Router key successfully verified and added to rotation pool.');
+      setTimeout(() => setAddKeySuccess(''), 4000);
+    } catch (err) {
+      setAiError(err.message || 'Failed to add key. Verification rejected.');
+    } finally {
+      setAddKeyLoading(false);
+    }
+  };
+
+  const handleSetActiveKey = async (index) => {
+    try {
+      const updated = await adminApi.ai.setActiveKey(index);
+      setAiData(updated);
+    } catch (err) {
+      setAiError(err.message || 'Failed to switch active key.');
+    }
+  };
+
+  const handleSetProvider = async (provider) => {
+    setProviderChanging(true);
+    try {
+      await adminApi.ai.setProvider(provider);
+      await fetchAiData();
+    } catch (err) {
+      setAiError(err.message || 'Failed to switch provider.');
+    } finally {
+      setProviderChanging(false);
+    }
+  };
+
+  const handleCheckExhausted = async (index) => {
+    setExhaustedLoading((prev) => ({ ...prev, [index]: true }));
+    try {
+      const res = await adminApi.ai.checkExhausted(index);
+      setExhaustedResults((prev) => ({ ...prev, [index]: res }));
+    } catch (err) {
+      setExhaustedResults((prev) => ({
+        ...prev,
+        [index]: { valid: false, exhausted: true, message: err.message || 'Check failed' },
+      }));
+    } finally {
+      setExhaustedLoading((prev) => ({ ...prev, [index]: false }));
+    }
+  };
+
   // Initial Fetch & pagination/search updates
   useEffect(() => {
     let ignore = false;
     const loadInitialData = async () => {
       try {
-        const [statsRes, usersRes, sysRes] = await Promise.allSettled([
+        const [statsRes, usersRes, sysRes, aiRes] = await Promise.allSettled([
           adminApi.dashboard.getOverviewStats(),
           adminApi.users.list({ page, pageSize, search: debouncedSearch }),
           adminApi.dashboard.getSystemStatus(),
+          adminApi.ai.getKeys(),
         ]);
 
         if (ignore) return;
@@ -150,11 +233,18 @@ export default function AdminDashboardPage() {
           setSystemError(sysRes.reason?.message || 'Failed to fetch system diagnostic status.');
         }
         setSystemLoading(false);
+
+        if (aiRes.status === 'fulfilled') {
+          setAiData(aiRes.value);
+          setAiError('');
+        }
+        setAiLoading(false);
       } catch {
         if (!ignore) {
           setStatsLoading(false);
           setUsersLoading(false);
           setSystemLoading(false);
+          setAiLoading(false);
         }
       }
     };
@@ -165,6 +255,12 @@ export default function AdminDashboardPage() {
     };
   }, [page, pageSize, debouncedSearch]);
 
+  useEffect(() => {
+    if (activeTab === 'ai') {
+      fetchAiData();
+    }
+  }, [activeTab, fetchAiData]);
+
   // Combined Refresh Action
   const handleRefreshAll = async () => {
     setIsRefreshing(true);
@@ -173,6 +269,7 @@ export default function AdminDashboardPage() {
         fetchOverviewStats(),
         fetchUsers(),
         fetchSystemStatus(),
+        fetchAiData(),
       ]);
       setIsRefreshing(false);
     });
@@ -290,6 +387,13 @@ export default function AdminDashboardPage() {
           >
             <Cpu size={16} />
             <span>System Diagnostics</span>
+          </button>
+          <button
+            className={`admin-tab-btn ${activeTab === 'ai' ? 'active' : ''}`}
+            onClick={() => setActiveTab('ai')}
+          >
+            <Sparkles size={16} />
+            <span>AI Providers & Keys</span>
           </button>
         </div>
 
@@ -776,6 +880,250 @@ export default function AdminDashboardPage() {
                 </div>
               </div>
             )}
+          </section>
+        )}
+
+        {/* ======================================================== */}
+        {/* TAB 4: AI PROVIDERS & MULTI-KEY MANAGEMENT              */}
+        {/* ======================================================== */}
+        {activeTab === 'ai' && (
+          <section className="admin-section fade-in">
+            <div className="section-header">
+              <div>
+                <h2 className="section-title">AI Providers & Key Management</h2>
+                <p className="section-description">
+                  Configure primary and fallback AI engines, monitor multi-key quota usage, and test for exhaustion.
+                </p>
+              </div>
+
+              <button
+                onClick={fetchAiData}
+                className="admin-secondary-btn"
+                disabled={aiLoading}
+              >
+                <RefreshCw size={14} className={aiLoading ? 'spinning' : ''} />
+                <span>Refresh AI Status</span>
+              </button>
+            </div>
+
+            {aiError && (
+              <div className="admin-error-box" style={{ marginBottom: 20 }}>
+                <AlertTriangle size={20} />
+                <p>{aiError}</p>
+              </div>
+            )}
+
+            {addKeySuccess && (
+              <div className="admin-success-box" style={{ marginBottom: 20 }}>
+                <CheckCircle2 size={20} />
+                <p>{addKeySuccess}</p>
+              </div>
+            )}
+
+            {/* Provider Selection Card */}
+            <div className="diagnostic-card" style={{ marginBottom: 24 }}>
+              <div className="card-top">
+                <Sparkles size={20} className="card-icon" />
+                <span className="status-indicator online">
+                  ROUTING MODE: {aiData?.active_provider?.toUpperCase() || 'AUTO'}
+                </span>
+              </div>
+              <h3 className="card-title">Routing Strategy & Fallback Engine</h3>
+              <p style={{ fontSize: '0.85rem', color: 'var(--admin-text-secondary)', marginBottom: 16 }}>
+                In <strong>Auto</strong> mode, ResumeZ AI uses Gemini 3.8 Flash as primary provider and automatically delegates to Agent Router (DeepSeek V4 Flash) if Gemini experiences quota exhaustion or demand spikes.
+              </p>
+              <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className={`admin-page-btn ${aiData?.active_provider === 'auto' ? 'active' : ''}`}
+                  onClick={() => handleSetProvider('auto')}
+                  disabled={providerChanging}
+                  style={{ padding: '8px 16px', height: 'auto', display: 'flex', alignItems: 'center', gap: 6 }}
+                >
+                  <RefreshCw size={14} />
+                  <span>Auto (Gemini + Agent Router Fallback)</span>
+                </button>
+                <button
+                  type="button"
+                  className={`admin-page-btn ${aiData?.active_provider === 'gemini' ? 'active' : ''}`}
+                  onClick={() => handleSetProvider('gemini')}
+                  disabled={providerChanging}
+                  style={{ padding: '8px 16px', height: 'auto', display: 'flex', alignItems: 'center', gap: 6 }}
+                >
+                  <Sparkles size={14} />
+                  <span>Gemini Primary Only</span>
+                </button>
+                <button
+                  type="button"
+                  className={`admin-page-btn ${aiData?.active_provider === 'agent_router' ? 'active' : ''}`}
+                  onClick={() => handleSetProvider('agent_router')}
+                  disabled={providerChanging}
+                  style={{ padding: '8px 16px', height: 'auto', display: 'flex', alignItems: 'center', gap: 6 }}
+                >
+                  <Server size={14} />
+                  <span>Agent Router Only</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Multi-Key Management Card */}
+            <div className="diagnostic-card" style={{ marginBottom: 24 }}>
+              <div className="card-top">
+                <Shield size={20} className="card-icon" />
+                <span className="status-indicator online">
+                  {aiData?.total_keys || 0} KEYS PROVISIONED
+                </span>
+              </div>
+              <h3 className="card-title">Agent Router API Keys (Multi-Key Pool)</h3>
+              <p style={{ fontSize: '0.85rem', color: 'var(--admin-text-secondary)', marginBottom: 16 }}>
+                Target Model: <code style={{ color: 'var(--admin-accent)' }}>{aiData?.model || 'deepseek-v4-flash'}</code> | Gateway: <code>{aiData?.base_url || 'https://agentrouter.org/v1'}</code>
+              </p>
+
+              {/* Keys Table */}
+              <div className="admin-table-container" style={{ border: '1px solid var(--admin-border)', borderRadius: 10, overflow: 'hidden' }}>
+                <table className="admin-table">
+                  <thead>
+                    <tr>
+                      <th>#</th>
+                      <th>Masked API Key</th>
+                      <th>Rotation Status</th>
+                      <th>Live Exhaustion Diagnostic</th>
+                      <th style={{ textAlign: 'right' }}>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {aiData?.keys && aiData.keys.length > 0 ? (
+                      aiData.keys.map((k) => {
+                        const checkResult = exhaustedResults[k.index];
+                        const checking = exhaustedLoading[k.index];
+                        return (
+                          <tr key={k.index}>
+                            <td>{k.index + 1}</td>
+                            <td>
+                              <span style={{ fontFamily: 'monospace', fontWeight: 600 }}>{k.masked_key}</span>
+                            </td>
+                            <td>
+                              {k.is_active ? (
+                                <span className="status-indicator online">ACTIVE PRIMARY</span>
+                              ) : (
+                                <span className="status-indicator warning">STANDBY / BACKUP</span>
+                              )}
+                            </td>
+                            <td>
+                              {checking ? (
+                                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: '0.8rem', color: 'var(--admin-text-muted)' }}>
+                                  <RefreshCw size={12} className="spinning" /> Probing balance...
+                                </span>
+                              ) : checkResult ? (
+                                <div>
+                                  <span
+                                    className={`status-indicator ${
+                                      checkResult.exhausted
+                                        ? 'offline'
+                                        : checkResult.valid
+                                        ? 'online'
+                                        : 'warning'
+                                    }`}
+                                    style={{ display: 'inline-block', marginBottom: 4 }}
+                                  >
+                                    {checkResult.exhausted
+                                      ? 'EXHAUSTED / NO BALANCE'
+                                      : checkResult.valid
+                                      ? `ACTIVE (${checkResult.latency_ms ?? 0}ms)`
+                                      : 'INVALID KEY'}
+                                  </span>
+                                  <div style={{ fontSize: '0.75rem', color: 'var(--admin-text-muted)' }}>
+                                    {checkResult.message}
+                                  </div>
+                                </div>
+                              ) : (
+                                <span style={{ fontSize: '0.8rem', color: 'var(--admin-text-muted)' }}>
+                                  Not checked yet
+                                </span>
+                              )}
+                            </td>
+                            <td style={{ textAlign: 'right' }}>
+                              <div style={{ display: 'inline-flex', gap: 8 }}>
+                                <button
+                                  type="button"
+                                  className="admin-secondary-btn"
+                                  onClick={() => handleCheckExhausted(k.index)}
+                                  disabled={checking}
+                                  style={{ padding: '6px 12px', fontSize: '0.8rem' }}
+                                >
+                                  <RefreshCw size={12} className={checking ? 'spinning' : ''} />
+                                  <span>Check Exhausted</span>
+                                </button>
+                                {!k.is_active && (
+                                  <button
+                                    type="button"
+                                    className="admin-secondary-btn"
+                                    onClick={() => handleSetActiveKey(k.index)}
+                                    style={{ padding: '6px 12px', fontSize: '0.8rem' }}
+                                  >
+                                    <span>Make Active</span>
+                                  </button>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    ) : (
+                      <tr>
+                        <td colSpan={5} style={{ textAlign: 'center', padding: '24px', color: 'var(--admin-text-muted)' }}>
+                          No Agent Router keys provisioned yet. Add a key below.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Add Key Form */}
+              <form onSubmit={handleAddKey} style={{ marginTop: 20, paddingTop: 20, borderTop: '1px solid var(--admin-border)' }}>
+                <h4 style={{ fontSize: '0.95rem', fontWeight: 600, marginBottom: 12, color: 'var(--admin-text-primary)' }}>
+                  Add / Register New Agent Router Key
+                </h4>
+                <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center' }}>
+                  <input
+                    type="password"
+                    placeholder="Enter sk-AgentRouter key..."
+                    value={newKeyInput}
+                    onChange={(e) => setNewKeyInput(e.target.value)}
+                    className="admin-search-input"
+                    style={{ flex: 1, minWidth: 260 }}
+                    required
+                  />
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '0.85rem', color: 'var(--admin-text-secondary)', cursor: 'pointer' }}>
+                    <input
+                      type="checkbox"
+                      checked={newKeyActive}
+                      onChange={(e) => setNewKeyActive(e.target.checked)}
+                    />
+                    <span>Set as Active Key</span>
+                  </label>
+                  <button
+                    type="submit"
+                    className="admin-primary-btn"
+                    disabled={addKeyLoading || !newKeyInput.trim()}
+                    style={{ padding: '10px 18px' }}
+                  >
+                    {addKeyLoading ? (
+                      <>
+                        <RefreshCw size={14} className="spinning" />
+                        <span>Verifying Key...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Shield size={14} />
+                        <span>Validate & Add Key</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              </form>
+            </div>
           </section>
         )}
       </main>

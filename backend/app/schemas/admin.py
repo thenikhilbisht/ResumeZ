@@ -58,3 +58,51 @@ class AdminSystemStatus(BaseModel):
     server_time: datetime
     gemini_configured: bool
     github_configured: bool
+    agent_router_configured: bool = False
+    ai_provider: str = "auto"
+
+
+# ---------------------------------------------------------------------------
+# Admin AI Provider & Key Management Schemas
+# ---------------------------------------------------------------------------
+class AdminAIKeyItem(BaseModel):
+    index: int
+    masked_key: str
+    is_active: bool
+
+
+class AdminAIKeysResponse(BaseModel):
+    keys: list[AdminAIKeyItem]
+    active_provider: str
+    model: str
+    base_url: str
+    total_keys: int
+
+
+class AdminAddKeyRequest(BaseModel):
+    key: str = Field(min_length=5, max_length=512)
+    set_as_active: bool = False
+
+
+class AdminSetActiveKeyRequest(BaseModel):
+    index: int = Field(ge=0)
+
+
+class AdminSetProviderRequest(BaseModel):
+    provider: str = Field(pattern="^(auto|gemini|agent_router)$")
+
+
+class AdminCheckExhaustedRequest(BaseModel):
+    key_index: int | None = None
+
+
+class AdminCheckExhaustedResponse(BaseModel):
+    valid: bool
+    exhausted: bool
+    status: str
+    latency_ms: float | None = None
+    message: str
+    target_model: str | None = None
+    details: str | None = None
+    masked_key: str | None = None
+

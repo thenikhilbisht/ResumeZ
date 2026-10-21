@@ -170,4 +170,36 @@ export const adminApi = {
       });
     },
   },
+
+  ai: {
+    getKeys: () =>
+      adminRequest('/api/v1/admin/ai/keys', {
+        method: 'GET',
+      }),
+
+    addKey: (key, setAsActive = false) =>
+      adminRequest('/api/v1/admin/ai/keys', {
+        method: 'POST',
+        body: JSON.stringify({ key, set_as_active: setAsActive }),
+      }),
+
+    setActiveKey: (index) =>
+      adminRequest('/api/v1/admin/ai/keys/active', {
+        method: 'POST',
+        body: JSON.stringify({ index }),
+      }),
+
+    setProvider: (provider) =>
+      adminRequest('/api/v1/admin/ai/provider', {
+        method: 'POST',
+        body: JSON.stringify({ provider }),
+      }),
+
+    checkExhausted: (keyIndex = null) =>
+      adminRequest('/api/v1/admin/ai/check-exhausted', {
+        method: 'POST',
+        body: JSON.stringify({ key_index: keyIndex }),
+      }),
+  },
 };
+

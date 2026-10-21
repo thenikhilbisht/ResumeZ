@@ -78,15 +78,40 @@ class GeminiAIService:
     @classmethod
     def get_status(cls) -> AIStatusResponse:
         """Returns the current operational readiness of the AI integration."""
-        available = cls.is_available()
+        from app.services.agent_router_service import AgentRouterService
+
+        gemini_avail = cls.is_available()
+        ar_avail = AgentRouterService.is_available()
+        active_provider = AgentRouterService.get_active_provider()
+
+        available = gemini_avail or ar_avail
+
+        if active_provider == "agent_router":
+            model_name = settings.agent_router_model
+            msg = (
+                f"ResumeZ AI ({model_name} via Agent Router) is active."
+                if ar_avail
+                else "Agent Router is not configured. Set AGENT_ROUTER_API_KEY in backend environment."
+            )
+        elif active_provider == "auto" and not gemini_avail and ar_avail:
+            model_name = settings.agent_router_model
+            msg = f"ResumeZ AI ({model_name} via Agent Router) is active."
+        else:
+            model_name = settings.gemini_model
+            msg = (
+                f"ResumeZ AI ({settings.gemini_model}) is configured and active."
+                if gemini_avail
+                else (
+                    f"ResumeZ AI ({settings.agent_router_model} via Agent Router) is active."
+                    if ar_avail
+                    else "ResumeZ AI is not configured. Set GEMINI_API_KEY or AGENT_ROUTER_API_KEY."
+                )
+            )
+
         return AIStatusResponse(
             available=available,
-            model=settings.gemini_model,
-            message=(
-                f"ResumeZ AI ({settings.gemini_model}) is configured and active."
-                if available
-                else "ResumeZ AI is not configured. Set GEMINI_API_KEY in the backend environment."
-            ),
+            model=model_name,
+            message=msg,
         )
 
     @classmethod
@@ -104,9 +129,9 @@ class GeminiAIService:
         Returns an ordered list of candidate models starting with the configured model,
         followed by active fallback models if the primary model is deprecated or unavailable.
         """
-        primary = (settings.gemini_model or "gemini-3.8-flash").strip()
+        primary = (settings.gemini_model or "gemini-3.5-flash-lite").strip()
         candidates = [primary]
-        for fallback in ("gemini-3.8-flash", "gemini-flash-latest", "gemini-flash-lite-latest"):
+        for fallback in ("gemini-3.5-flash-lite", "gemini-flash-lite-latest", "gemini-3.8-flash", "gemini-flash-latest"):
             if fallback not in candidates:
                 candidates.append(fallback)
         return candidates
@@ -114,9 +139,15 @@ class GeminiAIService:
     @classmethod
     def test_connection(cls) -> dict[str, Any]:
         """
-        Performs a genuine live connectivity check to the Google Gemini API.
-        Never exposes the API key or raw credentials.
+        Performs a genuine live connectivity check to the active AI provider.
+        Never exposes API keys or raw credentials.
         """
+        from app.services.agent_router_service import AgentRouterService
+
+        active_provider = AgentRouterService.get_active_provider()
+        if active_provider == "agent_router" or (not cls.is_available() and AgentRouterService.is_available()):
+            return AgentRouterService.test_connection()
+
         if not cls.is_available():
             return {
                 "configured": False,
@@ -185,6 +216,18 @@ class GeminiAIService:
                     "message": f"Connection check failed: {type(exc).__name__}",
                 }
 
+        # If Gemini check failed with quota/demand and Agent Router is available in auto mode, check fallback
+        if active_provider == "auto" and AgentRouterService.is_available():
+            ar_check = AgentRouterService.test_connection()
+            if ar_check.get("connected"):
+                return {
+                    "configured": True,
+                    "connected": True,
+                    "model": f"{settings.agent_router_model} (Agent Router fallback)",
+                    "latency_ms": ar_check.get("latency_ms"),
+                    "message": f"Gemini exhausted ({last_err_msg}). Fallback to Agent Router connected successfully.",
+                }
+
         elapsed_ms = (time.perf_counter() - start_time) * 1000.0
         return {
             "configured": True,
@@ -237,6 +280,53 @@ class GeminiAIService:
 
     @classmethod
     def _execute_prompt(cls, prompt: str, system_instruction: str) -> str:
+        """
+        Executes a prompt via google-genai Client or Agent Router with configurable
+        provider selection and safe automatic fallback when Gemini is unavailable or rate-limited.
+        """
+        from app.services.agent_router_service import AgentRouterService
+
+        provider = AgentRouterService.get_active_provider()
+
+        # If Agent Router is explicitly chosen as primary provider
+        if provider == "agent_router":
+            return AgentRouterService._execute_prompt(prompt, system_instruction)
+
+        # Provider is 'auto' (Gemini with Agent Router fallback) or 'gemini'
+        can_fallback = (provider == "auto" and AgentRouterService.is_available())
+
+        # If Gemini key is not configured at all, fallback directly if permitted
+        if not cls.is_available():
+            if can_fallback:
+                logger.info("GEMINI_API_KEY not configured. Falling back to Agent Router.")
+                return AgentRouterService._execute_prompt(prompt, system_instruction)
+            raise HTTPException(
+                status_code=503,
+                detail="ResumeZ AI features are unavailable because neither GEMINI_API_KEY nor AGENT_ROUTER_API_KEY is configured.",
+            )
+
+        try:
+            return cls._execute_gemini_prompt(prompt, system_instruction)
+        except HTTPException as http_exc:
+            # Safe Fallback Rules:
+            # - ONLY fallback on 503 (upstream demand/unavailable) or 429 (quota exhausted)
+            # - NEVER fallback on 401 (invalid key), 403, or 400 (bad user request)
+            if can_fallback and http_exc.status_code in (503, 429):
+                detail_lower = str(http_exc.detail).lower()
+                if "authentication failed" not in detail_lower and "api_key" not in detail_lower:
+                    logger.warning(
+                        "Gemini temporarily unavailable/exhausted (%s). Safely delegating to Agent Router...",
+                        http_exc.detail,
+                    )
+                    try:
+                        return AgentRouterService._execute_prompt(prompt, system_instruction)
+                    except Exception as fallback_exc:
+                        logger.error("Agent Router fallback also failed: %s", fallback_exc)
+                        raise http_exc
+            raise http_exc
+
+    @classmethod
+    def _execute_gemini_prompt(cls, prompt: str, system_instruction: str) -> str:
         """
         Executes a prompt via google-genai Client with retry logic and JSON formatting.
         Automatically falls back to active alternative models if the primary configured model
@@ -319,7 +409,14 @@ class GeminiAIService:
                         if attempt < max_retries:
                             time.sleep(1.0 * (attempt + 1))
                             continue
-                        logger.error("Gemini AI quota exhausted: %s", api_err)
+                        if not is_last_model:
+                            logger.warning(
+                                "Gemini AI model '%s' quota exhausted (429). Trying fallback model '%s'...",
+                                model_name,
+                                candidate_models[model_idx + 1],
+                            )
+                            break
+                        logger.error("Gemini AI quota exhausted across all candidate models: %s", api_err)
                         raise HTTPException(
                             status_code=503,
                             detail="ResumeZ AI quota is currently exhausted or rate-limited. Please retry in a few moments.",

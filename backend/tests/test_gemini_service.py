@@ -21,7 +21,19 @@ from app.schemas.ai import (
     AIRewriteRequest,
     AIRewriteResponse,
 )
+from app.services.agent_router_service import AgentRouterService
 from app.services.gemini_service import GeminiAIService
+
+
+@pytest.fixture(autouse=True)
+def isolate_gemini_provider():
+    """
+    Ensures tests in test_gemini_service test Gemini integration in isolation,
+    preventing unintended fallback to external Agent Router gateway.
+    """
+    with patch.object(AgentRouterService, "is_available", return_value=False):
+        with patch.object(AgentRouterService, "get_configured_keys", return_value=[]):
+            yield
 
 
 @pytest.fixture
