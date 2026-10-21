@@ -9,16 +9,57 @@ class Base(DeclarativeBase):
     pass
 
 
+def normalize_database_url(raw_url: str) -> str:
+    """
+    Safely normalize database connection strings for cloud providers and Supabase.
+    - Converts legacy 'postgres://' (from Render/Heroku) to 'postgresql://'.
+    - Ensures PostgreSQL uses the psycopg v3 driver ('postgresql+psycopg://') when
+      no explicit driver dialect is provided in the URL.
+    """
+    url = raw_url.strip()
+    if not url:
+        return ""
+
+    if url.startswith("postgres://"):
+        url = "postgresql://" + url[len("postgres://") :]
+
+    if url.startswith("postgresql://") and not url.startswith("postgresql+"):
+        url = "postgresql+psycopg://" + url[len("postgresql://") :]
+
+    return url
+
+
 def create_database_engine():
     if not settings.database_url:
         return None
 
-    return create_engine(
-        settings.database_url,
-        pool_pre_ping=True,
-        pool_recycle=300,
-        connect_args={"timeout": 15},
-    )
+    normalized_url = normalize_database_url(settings.database_url)
+
+    engine_kwargs = {
+        "pool_pre_ping": True,
+        "pool_recycle": 300,
+    }
+
+    if normalized_url.startswith("sqlite"):
+        engine_kwargs["connect_args"] = {
+            "timeout": 15,
+            "check_same_thread": False,
+        }
+    elif "pg8000" in normalized_url:
+        # pg8000 dialect takes 'timeout'
+        engine_kwargs["connect_args"] = {"timeout": 15}
+        engine_kwargs["pool_size"] = 5
+        engine_kwargs["max_overflow"] = 10
+    elif normalized_url.startswith("postgresql"):
+        # psycopg (v3) and psycopg2 dialects take 'connect_timeout'
+        connect_args = {"connect_timeout": 15}
+        if "sslmode=" not in normalized_url:
+            connect_args["sslmode"] = "require"
+        engine_kwargs["connect_args"] = connect_args
+        engine_kwargs["pool_size"] = 5
+        engine_kwargs["max_overflow"] = 10
+
+    return create_engine(normalized_url, **engine_kwargs)
 
 
 engine = create_database_engine()

@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from pydantic import SecretStr
+from pydantic import SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -13,11 +13,59 @@ class Settings(BaseSettings):
     environment: str = "development"
     api_v1_prefix: str = "/api/v1"
     frontend_origin: str = "http://localhost:3000"
+    cors_origins: str = ""
 
     database_url: str = ""
     gemini_api_key: SecretStr = SecretStr("")
+    gemini_model: str = "gemini-2.5-flash"
+    gemini_timeout_seconds: float = 20.0
+    gemini_max_retries: int = 2
+    gemini_rate_limit_per_minute: int = 15
     jwt_secret_key: SecretStr = SecretStr("")
-    
+
+    # GitHub Profile Analyzer Settings
+    github_token: SecretStr = SecretStr("")
+    github_cache_ttl_seconds: int = 900
+    github_rate_limit_per_minute: int = 15
+
+    # Admin Portal Settings
+    admin_email: str = ""
+    admin_password_hash: SecretStr = SecretStr("")
+    admin_password: SecretStr = SecretStr("")
+    admin_session_expire_minutes: int = 60
+    admin_rate_limit_max_attempts: int = 5
+    admin_rate_limit_window_minutes: int = 15
+
+    @property
+    def allowed_origins(self) -> list[str]:
+        origins = set()
+        for source in [self.frontend_origin, self.cors_origins]:
+            if source:
+                for item in source.split(","):
+                    cleaned = item.strip().rstrip("/")
+                    if cleaned:
+                        origins.add(cleaned)
+
+        if self.environment.lower() != "production":
+            origins.add("http://localhost:5173")
+            origins.add("http://127.0.0.1:5173")
+            origins.add("http://localhost:3000")
+            origins.add("http://127.0.0.1:3000")
+
+        return sorted(list(origins))
+
+    @model_validator(mode="after")
+    def validate_production_configuration(self) -> "Settings":
+        if self.environment.lower() == "production":
+            jwt_secret = self.jwt_secret_key.get_secret_value().strip()
+            if not jwt_secret:
+                raise ValueError("JWT_SECRET_KEY must be configured in production.")
+            if len(jwt_secret) < 32:
+                raise ValueError("JWT_SECRET_KEY must be at least 32 characters in production.")
+            if not self.database_url.strip():
+                raise ValueError("DATABASE_URL must be configured in production.")
+        return self
+
     model_config = SettingsConfigDict(
         env_file=BACKEND_DIR / ".env",
         env_file_encoding="utf-8",

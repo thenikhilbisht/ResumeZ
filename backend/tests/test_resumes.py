@@ -118,6 +118,24 @@ def test_list_resumes(client):
     assert data[0]["title"] == "Saved Resume"
 
 
+def test_get_single_resume(client):
+    created = create_resume(client, "Single Fetch Resume")
+    assert created.status_code == 201, created.text
+    resume_id = created.json()["id"]
+
+    response = client.get(f"/api/v1/resumes/{resume_id}")
+
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["id"] == resume_id
+    assert data["title"] == "Single Fetch Resume"
+    assert data["target_job"] == "AI/ML Engineer Intern"
+    assert data["resume_data"]["skills"] == [
+        "Python",
+        "Machine Learning",
+    ]
+
+
 def test_update_resume(client):
     created = create_resume(client, "Original Resume")
     assert created.status_code == 201, created.text
@@ -160,6 +178,15 @@ def test_delete_resume(client):
         resume["id"] != resume_id
         for resume in listing.json()
     )
+
+
+def test_get_nonexistent_resume_returns_404(client):
+    response = client.get("/api/v1/resumes/999999")
+
+    assert response.status_code == 404, response.text
+    data = response.json()
+    assert data["error"]["code"] == "NOT_FOUND"
+    assert data["error"]["path"] == "/api/v1/resumes/999999"
 
 
 def test_update_nonexistent_resume_returns_404(client):
@@ -268,6 +295,14 @@ def test_user_cannot_access_another_users_resume(client, test_db):
         for resume in listing.json()
     )
 
+    # User B must not be able to retrieve User A's resume directly.
+    direct_get = client.get(
+        f"/api/v1/resumes/{resume_id}",
+        headers=user_b_headers,
+    )
+    assert direct_get.status_code == 404, direct_get.text
+    assert direct_get.json()["error"]["code"] == "NOT_FOUND"
+
     # User B must not be able to update User A's resume.
     update = client.put(
         f"/api/v1/resumes/{resume_id}",
@@ -287,6 +322,13 @@ def test_user_cannot_access_another_users_resume(client, test_db):
     )
     assert delete.status_code == 404, delete.text
 
+    # User B must not be able to duplicate User A's resume.
+    duplicate = client.post(
+        f"/api/v1/resumes/{resume_id}/duplicate",
+        headers=user_b_headers,
+    )
+    assert duplicate.status_code == 404, duplicate.text
+
     # User A's resume must still exist.
     original = client.get("/api/v1/resumes")
     assert original.status_code == 200, original.text
@@ -295,3 +337,44 @@ def test_user_cannot_access_another_users_resume(client, test_db):
         and resume["title"] == "User A Private Resume"
         for resume in original.json()
     )
+
+
+def test_duplicate_resume(client):
+    created = create_resume(client, "Base Master Resume")
+    assert created.status_code == 201, created.text
+    orig_id = created.json()["id"]
+
+    response = client.post(f"/api/v1/resumes/{orig_id}/duplicate")
+    assert response.status_code == 201, response.text
+    dup_data = response.json()
+
+    assert dup_data["id"] != orig_id
+    assert dup_data["title"] == "Base Master Resume (Copy)"
+    assert dup_data["target_job"] == "AI/ML Engineer Intern"
+    assert dup_data["resume_data"] == created.json()["resume_data"]
+
+    # Verify mutating the duplicate does not affect the original
+    client.put(
+        f"/api/v1/resumes/{dup_data['id']}",
+        json={
+            "title": "Mutated Duplicate",
+            "target_job": "Staff Engineer",
+            "resume_data": {"skills": ["Rust", "Distributed Systems"]},
+        },
+    )
+
+    orig_fetch = client.get(f"/api/v1/resumes/{orig_id}")
+    assert orig_fetch.status_code == 200
+    assert orig_fetch.json()["title"] == "Base Master Resume"
+    assert orig_fetch.json()["target_job"] == "AI/ML Engineer Intern"
+    assert orig_fetch.json()["resume_data"]["skills"] == [
+        "Python",
+        "Machine Learning",
+    ]
+
+
+def test_duplicate_nonexistent_resume_returns_404(client):
+    response = client.post("/api/v1/resumes/999999/duplicate")
+    assert response.status_code == 404, response.text
+    assert response.json()["error"]["code"] == "NOT_FOUND"
+

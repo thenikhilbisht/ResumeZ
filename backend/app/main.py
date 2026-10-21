@@ -1,7 +1,9 @@
-
+"""Main FastAPI application entry point for ResumeZ AI."""
 from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from app.api.admin import admin_router
 from app.api.routes import router
 from app.core.config import settings
 
@@ -10,6 +12,25 @@ app = FastAPI(
     description="Backend API for the ResumeZ AI platform",
     version=settings.app_version,
 )
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.allowed_origins,
+    allow_origin_regex=r"https://.*\.vercel\.app",
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "Accept", "Origin", "X-Requested-With"],
+)
+
+
+@app.get("/health", tags=["system"])
+def root_health_check():
+    """Lightweight root health check endpoint for Render and infrastructure probes."""
+    return {
+        "status": "healthy",
+        "service": settings.app_name,
+        "environment": settings.environment,
+    }
 
 
 @app.exception_handler(404)
@@ -26,4 +47,43 @@ async def custom_404_handler(request: Request, exc):
     )
 
 
+@app.exception_handler(Exception)
+async def global_exception_handler(request: Request, exc: Exception):
+    """
+    Safely handle unexpected internal exceptions.
+    In production, prevents stack traces and database credentials from leaking.
+    """
+    from fastapi import HTTPException
+    from starlette.exceptions import HTTPException as StarletteHTTPException
+
+    if isinstance(exc, (HTTPException, StarletteHTTPException)):
+        return JSONResponse(
+            status_code=exc.status_code,
+            content={"detail": exc.detail} if isinstance(exc.detail, (str, dict, list)) else {"error": str(exc.detail)},
+        )
+
+    if settings.environment.lower() == "production":
+        return JSONResponse(
+            status_code=500,
+            content={
+                "error": {
+                    "code": "INTERNAL_SERVER_ERROR",
+                    "message": "An unexpected server error occurred. Please try again later.",
+                }
+            },
+        )
+
+    return JSONResponse(
+        status_code=500,
+        content={
+            "error": {
+                "code": "INTERNAL_SERVER_ERROR",
+                "message": str(exc),
+            }
+        },
+    )
+
+
 app.include_router(router)
+app.include_router(admin_router, prefix=settings.api_v1_prefix)
+

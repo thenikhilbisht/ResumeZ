@@ -71,3 +71,34 @@ def test_database_check_endpoint():
         "database_connected": True,
         "message": "Database query successful",
     }
+
+
+def test_cors_preflight_allowed_origin():
+    response = client.options(
+        "/api/v1/health",
+        headers={
+            "Origin": "http://localhost:5173",
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "authorization,content-type",
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.headers.get("access-control-allow-origin") == "http://localhost:5173"
+    assert "POST" in response.headers.get("access-control-allow-methods", "")
+    assert "authorization" in response.headers.get("access-control-allow-headers", "").lower()
+
+
+def test_cors_preflight_disallowed_origin():
+    response = client.options(
+        "/api/v1/health",
+        headers={
+            "Origin": "https://unauthorized-domain.com",
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "authorization,content-type",
+        },
+    )
+
+    assert response.status_code == 400
+    assert response.headers.get("access-control-allow-origin") is None
+

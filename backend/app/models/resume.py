@@ -41,6 +41,24 @@ class Resume(Base):
         default=dict,
     )
 
+    is_public: Mapped[bool] = mapped_column(
+        default=False,
+        nullable=False,
+    )
+
+    public_slug: Mapped[str | None] = mapped_column(
+        String(100),
+        unique=True,
+        nullable=True,
+        index=True,
+    )
+
+    public_view_count: Mapped[int] = mapped_column(
+        Integer,
+        default=0,
+        nullable=False,
+    )
+
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         server_default=func.now(),
@@ -53,3 +71,4 @@ class Resume(Base):
         onupdate=func.now(),
         nullable=False,
     )
+
