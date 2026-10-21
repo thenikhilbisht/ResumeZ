@@ -727,12 +727,10 @@ class GitHubService:
         )
 
         try:
-            client = GeminiAIService._get_client()
-            resp = client.models.generate_content(
-                model=settings.gemini_model,
-                contents=prompt,
+            raw_text = GeminiAIService._execute_prompt(
+                prompt=prompt,
+                system_instruction="You are an expert technical recruiter and open-source portfolio evaluator.",
             )
-            raw_text = resp.text or ""
             parsed = GeminiAIService._clean_and_parse_json(raw_text)
             return GitHubAIPortfolioInsights(
                 summary_assessment=parsed.get(

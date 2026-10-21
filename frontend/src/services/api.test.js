@@ -266,7 +266,7 @@ describe('API Client Unit Tests (Mocked Backend)', () => {
     globalThis.fetch = async (url) => {
       capturedUrl = url;
       return new Response(
-        JSON.stringify({ available: true, model: 'gemini-2.5-flash', message: 'Active' }),
+        JSON.stringify({ available: true, model: 'gemini-3.8-flash', message: 'Active' }),
         { status: 200, headers: { 'Content-Type': 'application/json' } }
       );
     };
@@ -274,7 +274,7 @@ describe('API Client Unit Tests (Mocked Backend)', () => {
     try {
       const res = await api.ai.status();
       assert.strictEqual(res.available, true);
-      assert.strictEqual(res.model, 'gemini-2.5-flash');
+      assert.strictEqual(res.model, 'gemini-3.8-flash');
       assert.match(capturedUrl, /\/api\/v1\/ai\/status$/);
     } finally {
       globalThis.fetch = originalFetch;
@@ -287,7 +287,7 @@ describe('API Client Unit Tests (Mocked Backend)', () => {
     globalThis.fetch = async (url) => {
       capturedUrl = url;
       return new Response(
-        JSON.stringify({ configured: true, connected: true, model: 'gemini-2.5-flash', latency_ms: 120.5, message: 'Connected' }),
+        JSON.stringify({ configured: true, connected: true, model: 'gemini-3.8-flash', latency_ms: 120.5, message: 'Connected' }),
         { status: 200, headers: { 'Content-Type': 'application/json' } }
       );
     };

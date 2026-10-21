@@ -275,7 +275,7 @@ JWT_SECRET_KEY=generate_a_random_64_character_hex_string_using_python_secrets
 
 # GOOGLE GEMINI AI
 GEMINI_API_KEY=your_google_gemini_api_key_from_ai_studio
-GEMINI_MODEL=gemini-2.5-flash
+GEMINI_MODEL=gemini-3.8-flash
 
 # OPTIONAL GITHUB ANALYZER TOKEN
 GITHUB_TOKEN=

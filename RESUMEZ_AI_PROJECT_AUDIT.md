@@ -553,7 +553,7 @@ App.jsx (AuthProvider, AdminAuthProvider)
 
 ### 11.1 Google Gemini Integration
 - **SDK:** `google-genai` version `2.31.0` using `google.genai.Client`.
-- **Model:** `gemini-2.5-flash` (or `gemini-3.5-flash` where configured).
+- **Model:** `gemini-3.8-flash` (or active fallback where configured).
 - **Service Layer (`backend/app/services/gemini_service.py`):**
   - Thread-safe sliding-window rate limiter: max 15 requests per minute per user ID.
   - Configurable timeout: 20.0 seconds.

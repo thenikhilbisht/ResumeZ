@@ -90,6 +90,28 @@ class GeminiAIService:
         )
 
     @classmethod
+    def _clean_and_parse_json(cls, raw: str) -> dict[str, Any]:
+        """Cleans markdown formatting and parses JSON response into a dict."""
+        cleaned = _clean_json_response(raw)
+        try:
+            return json.loads(cleaned)
+        except Exception:
+            return {}
+
+    @classmethod
+    def _get_candidate_models(cls) -> list[str]:
+        """
+        Returns an ordered list of candidate models starting with the configured model,
+        followed by active fallback models if the primary model is deprecated or unavailable.
+        """
+        primary = (settings.gemini_model or "gemini-3.8-flash").strip()
+        candidates = [primary]
+        for fallback in ("gemini-3.8-flash", "gemini-flash-latest", "gemini-flash-lite-latest"):
+            if fallback not in candidates:
+                candidates.append(fallback)
+        return candidates
+
+    @classmethod
     def test_connection(cls) -> dict[str, Any]:
         """
         Performs a genuine live connectivity check to the Google Gemini API.
@@ -105,62 +127,72 @@ class GeminiAIService:
             }
 
         start_time = time.perf_counter()
-        try:
-            client = cls._get_client()
-            response = client.models.generate_content(
-                model=settings.gemini_model,
-                contents="Ping. Reply with OK",
-                config=types.GenerateContentConfig(
-                    max_output_tokens=5,
-                    temperature=0.0,
-                ),
-            )
-            elapsed_ms = (time.perf_counter() - start_time) * 1000.0
-            if response and response.text:
+        candidate_models = cls._get_candidate_models()
+        last_err_msg = ""
+        for model_idx, model_name in enumerate(candidate_models):
+            is_last_model = (model_idx == len(candidate_models) - 1)
+            try:
+                client = cls._get_client()
+                response = client.models.generate_content(
+                    model=model_name,
+                    contents="Ping. Reply with OK",
+                    config=types.GenerateContentConfig(
+                        max_output_tokens=50,
+                        temperature=0.0,
+                    ),
+                )
+                elapsed_ms = (time.perf_counter() - start_time) * 1000.0
+                if response and (response.text or (response.candidates and response.candidates[0].finish_reason)):
+                    model_note = model_name if model_name == settings.gemini_model else f"{model_name} (fallback from {settings.gemini_model})"
+                    return {
+                        "configured": True,
+                        "connected": True,
+                        "model": model_name,
+                        "latency_ms": round(elapsed_ms, 2),
+                        "message": f"Successfully connected to Gemini API ({model_note}) in {elapsed_ms:.1f}ms.",
+                    }
+            except (APIError, ClientError, ServerError) as api_err:
+                api_code = getattr(api_err, "code", None)
+                api_msg = str(getattr(api_err, "message", api_err) or "")
+                if api_code in (401, 403) or "api_key" in api_msg.lower():
+                    elapsed_ms = (time.perf_counter() - start_time) * 1000.0
+                    return {
+                        "configured": True,
+                        "connected": False,
+                        "model": settings.gemini_model,
+                        "latency_ms": round(elapsed_ms, 2),
+                        "message": "Authentication failed: GEMINI_API_KEY is invalid or unauthorized.",
+                    }
+                elif api_code == 404 or "not found" in api_msg.lower() or "no longer available" in api_msg.lower():
+                    last_err_msg = f"Configured model '{model_name}' was not found or is deprecated by the provider."
+                    if not is_last_model:
+                        continue
+                elif api_code == 429 or "quota" in api_msg.lower():
+                    last_err_msg = "Gemini API quota is currently exhausted or rate limit reached."
+                elif api_code in (500, 502, 503, 504) or "unavailable" in api_msg.lower():
+                    last_err_msg = "Gemini API is temporarily experiencing high upstream demand."
+                    if not is_last_model:
+                        continue
+                else:
+                    last_err_msg = f"Gemini API returned error (code {api_code})."
+            except Exception as exc:
+                elapsed_ms = (time.perf_counter() - start_time) * 1000.0
                 return {
                     "configured": True,
-                    "connected": True,
+                    "connected": False,
                     "model": settings.gemini_model,
                     "latency_ms": round(elapsed_ms, 2),
-                    "message": f"Successfully connected to Gemini API ({settings.gemini_model}) in {elapsed_ms:.1f}ms.",
+                    "message": f"Connection check failed: {type(exc).__name__}",
                 }
-            return {
-                "configured": True,
-                "connected": False,
-                "model": settings.gemini_model,
-                "latency_ms": round(elapsed_ms, 2),
-                "message": "Gemini API responded with empty content.",
-            }
-        except (APIError, ClientError, ServerError) as api_err:
-            elapsed_ms = (time.perf_counter() - start_time) * 1000.0
-            api_code = getattr(api_err, "code", None)
-            api_msg = str(getattr(api_err, "message", api_err) or "")
-            if api_code in (401, 403) or "api_key" in api_msg.lower():
-                err_msg = "Authentication failed: GEMINI_API_KEY is invalid or unauthorized."
-            elif api_code == 404 or "not found" in api_msg.lower():
-                err_msg = f"Configured model '{settings.gemini_model}' was not found or is deprecated by the provider."
-            elif api_code == 429 or "quota" in api_msg.lower():
-                err_msg = "Gemini API quota is currently exhausted or rate limit reached."
-            elif api_code in (500, 502, 503, 504) or "unavailable" in api_msg.lower():
-                err_msg = "Gemini API is temporarily experiencing high upstream demand."
-            else:
-                err_msg = f"Gemini API returned error (code {api_code})."
-            return {
-                "configured": True,
-                "connected": False,
-                "model": settings.gemini_model,
-                "latency_ms": round(elapsed_ms, 2),
-                "message": err_msg,
-            }
-        except Exception as exc:
-            elapsed_ms = (time.perf_counter() - start_time) * 1000.0
-            return {
-                "configured": True,
-                "connected": False,
-                "model": settings.gemini_model,
-                "latency_ms": round(elapsed_ms, 2),
-                "message": f"Connection check failed: {type(exc).__name__}",
-            }
+
+        elapsed_ms = (time.perf_counter() - start_time) * 1000.0
+        return {
+            "configured": True,
+            "connected": False,
+            "model": settings.gemini_model,
+            "latency_ms": round(elapsed_ms, 2),
+            "message": last_err_msg or "Gemini API responded with empty content.",
+        }
 
     @classmethod
     def check_rate_limit(cls, user_id: int) -> None:
@@ -207,9 +239,11 @@ class GeminiAIService:
     def _execute_prompt(cls, prompt: str, system_instruction: str) -> str:
         """
         Executes a prompt via google-genai Client with retry logic and JSON formatting.
+        Automatically falls back to active alternative models if the primary configured model
+        is deprecated or unavailable (e.g. 404).
         """
         client = cls._get_client()
-        model_name = settings.gemini_model
+        candidate_models = cls._get_candidate_models()
         max_retries = max(0, settings.gemini_max_retries)
 
         config = types.GenerateContentConfig(
@@ -219,102 +253,117 @@ class GeminiAIService:
         )
 
         last_error = None
-        for attempt in range(max_retries + 1):
-            try:
-                response = client.models.generate_content(
-                    model=model_name,
-                    contents=prompt,
-                    config=config,
-                )
-                if not response or not response.text:
-                    raise ValueError("Gemini returned an empty response.")
-                return _clean_json_response(response.text)
+        for model_idx, model_name in enumerate(candidate_models):
+            is_last_model = (model_idx == len(candidate_models) - 1)
+            for attempt in range(max_retries + 1):
+                try:
+                    response = client.models.generate_content(
+                        model=model_name,
+                        contents=prompt,
+                        config=config,
+                    )
+                    if not response or not response.text:
+                        raise ValueError("Gemini returned an empty response.")
+                    return _clean_json_response(response.text)
 
-            except (APIError, ClientError, ServerError) as api_err:
-                last_error = api_err
-                api_code = getattr(api_err, "code", None)
-                api_msg = str(getattr(api_err, "message", api_err) or "").lower()
+                except (APIError, ClientError, ServerError) as api_err:
+                    last_error = api_err
+                    api_code = getattr(api_err, "code", None)
+                    api_msg = str(getattr(api_err, "message", api_err) or "").lower()
 
-                # 1. Authentication / Permission errors (401, 403, or invalid API key)
-                if (
-                    api_code in (401, 403)
-                    or "api_key_invalid" in api_msg
-                    or "api key not valid" in api_msg
-                    or "unregistered" in api_msg
-                    or "permission_denied" in api_msg
-                    or "permission" in api_msg
-                ):
-                    logger.error("Gemini API key rejected or unauthorized: %s (code: %s)", type(api_err).__name__, api_code)
-                    raise HTTPException(
-                        status_code=503,
-                        detail="ResumeZ AI authentication failed. Please verify the configured GEMINI_API_KEY in the backend environment.",
-                    ) from api_err
+                    # 1. Authentication / Permission errors (401, 403, or invalid API key)
+                    if (
+                        api_code in (401, 403)
+                        or "api_key_invalid" in api_msg
+                        or "api key not valid" in api_msg
+                        or "unregistered" in api_msg
+                        or "permission_denied" in api_msg
+                        or "permission" in api_msg
+                    ):
+                        logger.error("Gemini API key rejected or unauthorized: %s (code: %s)", type(api_err).__name__, api_code)
+                        raise HTTPException(
+                            status_code=503,
+                            detail="ResumeZ AI authentication failed. Please verify the configured GEMINI_API_KEY in the backend environment.",
+                        ) from api_err
 
-                # 2. Model Deprecation / Model Not Found (404)
-                if (
-                    api_code == 404
-                    or "not found" in api_msg
-                    or "no longer available" in api_msg
-                    or "not supported" in api_msg
-                ):
-                    logger.error("Gemini AI model '%s' unavailable or deprecated: %s", model_name, api_err)
-                    raise HTTPException(
-                        status_code=503,
-                        detail=(
-                            f"The configured AI model ('{model_name}') is currently unavailable or deprecated. "
-                            "Please check GEMINI_MODEL in the backend environment."
-                        ),
-                    ) from api_err
+                    # 2. Model Deprecation / Model Not Found (404)
+                    if (
+                        api_code == 404
+                        or "not found" in api_msg
+                        or "no longer available" in api_msg
+                        or "not supported" in api_msg
+                    ):
+                        logger.warning(
+                            "Gemini AI model '%s' unavailable or deprecated (code %s): %s. %s",
+                            model_name,
+                            api_code,
+                            api_err,
+                            f"Trying fallback model '{candidate_models[model_idx + 1]}'..." if not is_last_model else "No further fallback models available.",
+                        )
+                        if not is_last_model:
+                            break
+                        raise HTTPException(
+                            status_code=503,
+                            detail=(
+                                f"The configured AI model ('{settings.gemini_model}') is currently unavailable or deprecated. "
+                                "Please check GEMINI_MODEL in the backend environment."
+                            ),
+                        ) from api_err
 
-                # 3. Quota / Rate limit exhaustion (429)
-                if (
-                    api_code == 429
-                    or "resource_exhausted" in api_msg
-                    or "quota" in api_msg
-                ):
+                    # 3. Quota / Rate limit exhaustion (429)
+                    if (
+                        api_code == 429
+                        or "resource_exhausted" in api_msg
+                        or "quota" in api_msg
+                    ):
+                        if attempt < max_retries:
+                            time.sleep(1.0 * (attempt + 1))
+                            continue
+                        logger.error("Gemini AI quota exhausted: %s", api_err)
+                        raise HTTPException(
+                            status_code=503,
+                            detail="ResumeZ AI quota is currently exhausted or rate-limited. Please retry in a few moments.",
+                        ) from api_err
+
+                    # 4. Upstream Server High Demand / Temporary Unavailable (500, 502, 503, 504)
+                    if (
+                        api_code in (500, 502, 503, 504)
+                        or "unavailable" in api_msg
+                        or "high demand" in api_msg
+                        or "temporary" in api_msg
+                    ):
+                        if attempt < max_retries:
+                            time.sleep(0.75 * (attempt + 1))
+                            continue
+                        if not is_last_model:
+                            logger.warning("Upstream %s on model '%s'. Trying fallback model '%s'...", api_code, model_name, candidate_models[model_idx + 1])
+                            break
+                        logger.error("Gemini AI upstream service unavailable: %s", api_err)
+                        raise HTTPException(
+                            status_code=503,
+                            detail="ResumeZ AI is temporarily experiencing high upstream demand. Please retry in a few moments.",
+                        ) from api_err
+
+                    # 5. Non-retryable 4xx Client Error (e.g. 400 Invalid Argument or Content Policy)
+                    if isinstance(api_err, ClientError) or (api_code and 400 <= api_code < 500):
+                        logger.error("Gemini AI client error (code %s): %s", api_code, api_err)
+                        raise HTTPException(
+                            status_code=400,
+                            detail="ResumeZ AI could not process this request due to input constraints or safety policies. Please adjust the input text.",
+                        ) from api_err
+
+                    # Retry transient server errors
                     if attempt < max_retries:
-                        time.sleep(1.0 * (attempt + 1))
+                        time.sleep(0.5 * (attempt + 1))
                         continue
-                    logger.error("Gemini AI quota exhausted: %s", api_err)
-                    raise HTTPException(
-                        status_code=503,
-                        detail="ResumeZ AI quota is currently exhausted or rate-limited. Please retry in a few moments.",
-                    ) from api_err
 
-                # 4. Upstream Server High Demand / Temporary Unavailable (500, 502, 503, 504)
-                if (
-                    api_code in (500, 502, 503, 504)
-                    or "unavailable" in api_msg
-                    or "high demand" in api_msg
-                    or "temporary" in api_msg
-                ):
+                except Exception as e:
+                    last_error = e
                     if attempt < max_retries:
-                        time.sleep(0.75 * (attempt + 1))
+                        time.sleep(0.5 * (attempt + 1))
                         continue
-                    logger.error("Gemini AI upstream service unavailable: %s", api_err)
-                    raise HTTPException(
-                        status_code=503,
-                        detail="ResumeZ AI is temporarily experiencing high upstream demand. Please retry in a few moments.",
-                    ) from api_err
-
-                # 5. Non-retryable 4xx Client Error (e.g. 400 Invalid Argument or Content Policy)
-                if isinstance(api_err, ClientError) or (api_code and 400 <= api_code < 500):
-                    logger.error("Gemini AI client error (code %s): %s", api_code, api_err)
-                    raise HTTPException(
-                        status_code=400,
-                        detail="ResumeZ AI could not process this request due to input constraints or safety policies. Please adjust the input text.",
-                    ) from api_err
-
-                # Retry transient server errors
-                if attempt < max_retries:
-                    time.sleep(0.5 * (attempt + 1))
-                    continue
-
-            except Exception as e:
-                last_error = e
-                if attempt < max_retries:
-                    time.sleep(0.5 * (attempt + 1))
-                    continue
+                    if not is_last_model:
+                        break
 
         logger.error("Gemini AI request failed after retries: %s", type(last_error).__name__)
         raise HTTPException(

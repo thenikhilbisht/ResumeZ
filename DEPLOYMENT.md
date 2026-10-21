@@ -111,7 +111,7 @@ Under **Environment Variables**, add:
 | `DATABASE_URL` | `postgresql://postgres.[REF]:[PASS]@[HOST]:6543/postgres?sslmode=require` | Your Supabase connection string |
 | `JWT_SECRET_KEY` | *(generate 64-char hex)* | Generate via `python -c "import secrets; print(secrets.token_hex(32))"` |
 | `GEMINI_API_KEY` | `AIzaSy...` | Your Google AI Studio API key |
-| `GEMINI_MODEL` | `gemini-2.5-flash` | Gemini model name |
+| `GEMINI_MODEL` | `gemini-3.8-flash` | Gemini model name |
 | `FRONTEND_ORIGIN` | `https://your-frontend.vercel.app` | Allowed Vercel domain (update after Vercel deploy) |
 | `CORS_ORIGINS` | `https://your-frontend.vercel.app` | Additional allowed origins |
 | `ADMIN_EMAIL` | `admin@resumez.ai` | Admin portal username |

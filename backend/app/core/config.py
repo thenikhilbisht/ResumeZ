@@ -17,7 +17,7 @@ class Settings(BaseSettings):
 
     database_url: str = ""
     gemini_api_key: SecretStr = SecretStr("")
-    gemini_model: str = "gemini-2.5-flash"
+    gemini_model: str = "gemini-3.8-flash"
     gemini_timeout_seconds: float = 20.0
     gemini_max_retries: int = 2
     gemini_rate_limit_per_minute: int = 15
