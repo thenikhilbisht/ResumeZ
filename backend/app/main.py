@@ -13,6 +13,12 @@ from app.core.config import settings
 from app.core.database import engine, get_db
 from app.core.init_db import init_db
 
+if not logging.getLogger().handlers:
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s %(levelname)s [%(name)s] %(message)s",
+    )
+
 logger = logging.getLogger("resumez.app")
 VERCEL_ORIGIN_REGEX = r"https://.*\.vercel\.app"
 
@@ -32,13 +38,16 @@ def _cors_headers_for_request(request: Request) -> dict[str, str]:
 
 @asynccontextmanager
 async def lifespan(app_instance: FastAPI):
-    """Initialize database schema on startup when a database engine is configured."""
+    """Initialize database schema on startup and dispose connection pool on shutdown."""
     if engine is not None and app_instance.dependency_overrides.get(get_db) is None:
         try:
             init_db()
         except Exception as exc:
             logger.warning("Startup database initialization failed: %s", exc)
     yield
+    if engine is not None and app_instance.dependency_overrides.get(get_db) is None:
+        if hasattr(engine, "dispose"):
+            engine.dispose()
 
 
 app = FastAPI(

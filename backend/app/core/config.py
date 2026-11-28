@@ -52,14 +52,21 @@ class Settings(BaseSettings):
     @property
     def allowed_origins(self) -> list[str]:
         origins = set()
-        for source in [self.frontend_origin, self.cors_origins]:
-            if source:
-                for item in source.split(","):
-                    cleaned = item.strip().rstrip("/")
-                    if cleaned:
-                        origins.add(cleaned)
+        is_prod = self.environment.strip().lower() == "production"
 
-        if self.environment.lower() != "production":
+        if self.frontend_origin:
+            for item in self.frontend_origin.split(","):
+                cleaned = item.strip().rstrip("/")
+                if cleaned and not (is_prod and cleaned == "http://localhost:3000"):
+                    origins.add(cleaned)
+
+        if self.cors_origins:
+            for item in self.cors_origins.split(","):
+                cleaned = item.strip().rstrip("/")
+                if cleaned:
+                    origins.add(cleaned)
+
+        if not is_prod:
             origins.add("http://localhost:5173")
             origins.add("http://127.0.0.1:5173")
             origins.add("http://localhost:3000")
@@ -69,7 +76,7 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_production_configuration(self) -> "Settings":
-        if self.environment.lower() == "production":
+        if self.environment.strip().lower() == "production":
             jwt_secret = self.jwt_secret_key.get_secret_value().strip()
             if not jwt_secret:
                 raise ValueError("JWT_SECRET_KEY must be configured in production.")

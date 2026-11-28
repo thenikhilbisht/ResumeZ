@@ -58,10 +58,10 @@ Under **Connection string**, select the **URI** tab:
 > - Ensure `?sslmode=require` is present at the end of the URL.
 > - If your connection string starts with `postgres://`, the ResumeZ AI backend automatically normalizes it to `postgresql+psycopg://`.
 
-### C. Run Database Migrations
-Before or immediately after deploying the backend, initialize the database tables:
+### C. Database Initialization & Supabase RLS Security
+When the Render backend starts up with a valid `DATABASE_URL`, FastAPI's `lifespan` hook automatically runs `init_db()` (`Base.metadata.create_all` + idempotent migrations) to create any missing tables without dropping existing data.
 
-**Option 1 — From your local machine (recommended):**
+If you prefer initializing the schema manually beforehand from your local machine:
 In `backend/.env`, set:
 ```bash
 DATABASE_URL=postgresql://postgres.[PROJECT-REF]:[PASSWORD]@aws-0-[REGION].pooler.supabase.com:6543/postgres?sslmode=require
@@ -73,8 +73,13 @@ cd backend
 python migrate.py
 ```
 
-**Option 2 — From Supabase SQL Editor:**
-If you prefer running raw SQL in Supabase SQL Editor, all tables and schema definitions can be viewed in `backend/app/models/`. `python migrate.py` is fully idempotent and safe to run multiple times without data loss.
+**Recommended Supabase Security (Row Level Security):**
+ResumeZ uses its own JWT authentication via FastAPI/SQLAlchemy (`postgres` role) rather than Supabase Auth. To block unauthenticated access via Supabase's public PostgREST Data API (`anon` key) without affecting the FastAPI backend, run this in **Supabase SQL Editor** after tables are created:
+```sql
+ALTER TABLE public.users ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.resumes ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.interview_progress ENABLE ROW LEVEL SECURITY;
+```
 
 ---
 
@@ -111,7 +116,9 @@ Under **Environment Variables**, add:
 | `DATABASE_URL` | `postgresql://postgres.[REF]:[PASS]@[HOST]:6543/postgres?sslmode=require` | Your Supabase connection string |
 | `JWT_SECRET_KEY` | *(generate 64-char hex)* | Generate via `python -c "import secrets; print(secrets.token_hex(32))"` |
 | `GEMINI_API_KEY` | `AIzaSy...` | Your Google AI Studio API key |
-| `GEMINI_MODEL` | `gemini-3.8-flash` | Gemini model name |
+| `GEMINI_MODEL` | `gemini-3.5-flash-lite` | Gemini model name |
+| `AI_PROVIDER` | `auto` | `'auto'`, `'gemini'`, or `'agent_router'` |
+| `AGENT_ROUTER_API_KEY` | *(optional)* | Fallback AI provider key |
 | `FRONTEND_ORIGIN` | `https://your-frontend.vercel.app` | Allowed Vercel domain (update after Vercel deploy) |
 | `CORS_ORIGINS` | `https://your-frontend.vercel.app` | Additional allowed origins |
 | `ADMIN_EMAIL` | `admin@resumez.ai` | Admin portal username |

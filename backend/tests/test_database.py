@@ -98,17 +98,22 @@ def test_get_db_session_lifecycle():
 def test_lifespan_initializes_db_when_engine_present(monkeypatch):
     import app.main as main_module
 
-    called = {"count": 0}
+    called = {"init": 0, "disposed": 0}
 
     def fake_init_db():
-        called["count"] += 1
+        called["init"] += 1
+
+    class FakeEngine:
+        def dispose(self):
+            called["disposed"] += 1
 
     monkeypatch.setattr(main_module, "init_db", fake_init_db)
-    monkeypatch.setattr(main_module, "engine", object())
+    monkeypatch.setattr(main_module, "engine", FakeEngine())
 
     async def run_lifespan():
         async with main_module.lifespan(main_module.app):
             pass
 
     asyncio.run(run_lifespan())
-    assert called["count"] == 1
+    assert called["init"] == 1
+    assert called["disposed"] == 1

@@ -116,3 +116,17 @@ def test_unconfigured_database_returns_503_with_cors_headers(monkeypatch):
     assert response.headers.get("access-control-allow-origin") == "https://resume-z.vercel.app"
     assert "DATABASE_URL" in response.json()["detail"]
 
+
+def test_production_allowed_origins_excludes_default_localhost():
+    from pydantic import SecretStr
+    from app.core.config import Settings
+
+    prod_settings = Settings(
+        environment="production",
+        database_url="postgresql://user:pass@host:5432/db",
+        jwt_secret_key=SecretStr("a" * 32),
+        cors_origins="https://resume-z.vercel.app",
+    )
+    assert "http://localhost:3000" not in prod_settings.allowed_origins
+    assert "https://resume-z.vercel.app" in prod_settings.allowed_origins
+
