@@ -28,6 +28,10 @@ def test_normalize_database_url_converts_postgres_scheme():
         normalize_database_url(' "postgres://user:pass@host:5432/db" ')
         == "postgresql+psycopg://user:pass@host:5432/db"
     )
+    assert (
+        normalize_database_url("postgresql://user:p@ss@@host:5432/db")
+        == "postgresql+psycopg://user:p%40ss%40@host:5432/db"
+    )
 
 
 def test_create_database_engine_sslmode_for_render_internal_and_external(monkeypatch):

@@ -29,6 +29,20 @@ def normalize_database_url(raw_url: str) -> str:
     if url.startswith("postgresql://") and not url.startswith("postgresql+"):
         url = "postgresql+psycopg://" + url[len("postgresql://") :]
 
+    # Percent-encode unencoded '@' characters in the password portion of the URL
+    # (common when database passwords contain '@' and are pasted directly).
+    if "://" in url:
+        scheme, rest = url.split("://", 1)
+        authority, slash, path_and_query = rest.partition("/")
+        if "@" in authority:
+            userinfo, hostport = authority.rsplit("@", 1)
+            if ":" in userinfo:
+                username, password = userinfo.split(":", 1)
+                if "@" in password:
+                    password = password.replace("@", "%40")
+                    userinfo = f"{username}:{password}"
+                    url = f"{scheme}://{userinfo}@{hostport}{slash}{path_and_query}"
+
     return url
 
 
