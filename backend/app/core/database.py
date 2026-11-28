@@ -18,6 +18,8 @@ def normalize_database_url(raw_url: str) -> str:
       no explicit driver dialect is provided in the URL.
     """
     url = raw_url.strip()
+    if len(url) >= 2 and url[0] == url[-1] and url[0] in ('"', "'"):
+        url = url[1:-1].strip()
     if not url:
         return ""
 
@@ -31,10 +33,9 @@ def normalize_database_url(raw_url: str) -> str:
 
 
 def create_database_engine():
-    if not settings.database_url:
-        return None
-
     normalized_url = normalize_database_url(settings.database_url)
+    if not normalized_url:
+        return None
 
     engine_kwargs = {
         "pool_pre_ping": True,
@@ -53,13 +54,16 @@ def create_database_engine():
         engine_kwargs["max_overflow"] = 10
     elif normalized_url.startswith("postgresql"):
         # psycopg (v3) and psycopg2 dialects take 'connect_timeout'
-        connect_args = {"connect_timeout": 15}
+        connect_args: dict[str, object] = {"connect_timeout": 15}
         if "sslmode=" not in normalized_url:
             requires_ssl = any(
                 host_hint in normalized_url
                 for host_hint in ("supabase", ".render.com", "neon.tech", "amazonaws.com")
             )
             connect_args["sslmode"] = "require" if requires_ssl else "prefer"
+        if "psycopg" in normalized_url and (":6543" in normalized_url or "pooler.supabase.com" in normalized_url):
+            # Disable server-side prepared statements for Supabase PgBouncer transaction poolers
+            connect_args["prepare_threshold"] = None
         engine_kwargs["connect_args"] = connect_args
         engine_kwargs["pool_size"] = 5
         engine_kwargs["max_overflow"] = 10

@@ -24,6 +24,10 @@ def test_normalize_database_url_converts_postgres_scheme():
         normalize_database_url("postgresql://user:pass@host:5432/db")
         == "postgresql+psycopg://user:pass@host:5432/db"
     )
+    assert (
+        normalize_database_url(' "postgres://user:pass@host:5432/db" ')
+        == "postgresql+psycopg://user:pass@host:5432/db"
+    )
 
 
 def test_create_database_engine_sslmode_for_render_internal_and_external(monkeypatch):
@@ -44,6 +48,15 @@ def test_create_database_engine_sslmode_for_render_internal_and_external(monkeyp
     external_engine = create_database_engine()
     assert external_engine is not None
     external_engine.dispose()
+
+    monkeypatch.setattr(
+        settings,
+        "database_url",
+        "postgresql://postgres.ref:pass@aws-0-ap-south-1.pooler.supabase.com:6543/postgres",
+    )
+    supabase_pooler_engine = create_database_engine()
+    assert supabase_pooler_engine is not None
+    supabase_pooler_engine.dispose()
 
 
 def test_database_layer_initializes():
