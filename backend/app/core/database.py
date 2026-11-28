@@ -1,4 +1,5 @@
 
+from fastapi import HTTPException
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
@@ -91,7 +92,10 @@ def check_database_connection() -> bool:
 
 def get_db():
     if SessionLocal is None:
-        raise RuntimeError("DATABASE_URL is not configured.")
+        raise HTTPException(
+            status_code=503,
+            detail="Database is not configured on the backend server. Set DATABASE_URL in environment variables.",
+        )
 
     db: Session = SessionLocal()
 

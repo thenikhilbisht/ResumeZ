@@ -102,3 +102,17 @@ def test_cors_preflight_disallowed_origin():
     assert response.status_code == 400
     assert response.headers.get("access-control-allow-origin") is None
 
+
+def test_unconfigured_database_returns_503_with_cors_headers(monkeypatch):
+    import app.core.database as db_module
+
+    monkeypatch.setattr(db_module, "SessionLocal", None)
+    response = client.get(
+        "/db-check",
+        headers={"Origin": "https://resume-z.vercel.app"},
+    )
+
+    assert response.status_code == 503
+    assert response.headers.get("access-control-allow-origin") == "https://resume-z.vercel.app"
+    assert "DATABASE_URL" in response.json()["detail"]
+

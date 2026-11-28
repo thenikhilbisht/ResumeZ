@@ -1,6 +1,7 @@
 """Main FastAPI application entry point for ResumeZ AI."""
 from contextlib import asynccontextmanager
 import logging
+import re
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -13,6 +14,20 @@ from app.core.database import engine, get_db
 from app.core.init_db import init_db
 
 logger = logging.getLogger("resumez.app")
+VERCEL_ORIGIN_REGEX = r"https://.*\.vercel\.app"
+
+
+def _cors_headers_for_request(request: Request) -> dict[str, str]:
+    """Attach CORS headers on error responses that bypass CORSMiddleware."""
+    origin = (request.headers.get("origin") or "").strip().rstrip("/")
+    if not origin:
+        return {}
+    if origin in settings.allowed_origins or re.fullmatch(VERCEL_ORIGIN_REGEX, origin):
+        return {
+            "Access-Control-Allow-Origin": origin,
+            "Vary": "Origin",
+        }
+    return {}
 
 
 @asynccontextmanager
@@ -36,7 +51,7 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.allowed_origins,
-    allow_origin_regex=r"https://.*\.vercel\.app",
+    allow_origin_regex=VERCEL_ORIGIN_REGEX,
     allow_credentials=False,
     allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type", "Accept", "Origin", "X-Requested-With"],
@@ -77,10 +92,13 @@ async def global_exception_handler(request: Request, exc: Exception):
     from fastapi import HTTPException
     from starlette.exceptions import HTTPException as StarletteHTTPException
 
+    cors_headers = _cors_headers_for_request(request)
+
     if isinstance(exc, (HTTPException, StarletteHTTPException)):
         return JSONResponse(
             status_code=exc.status_code,
             content={"detail": exc.detail} if isinstance(exc.detail, (str, dict, list)) else {"error": str(exc.detail)},
+            headers=cors_headers,
         )
 
     if settings.environment.lower() == "production":
@@ -92,6 +110,7 @@ async def global_exception_handler(request: Request, exc: Exception):
                     "message": "An unexpected server error occurred. Please try again later.",
                 }
             },
+            headers=cors_headers,
         )
 
     return JSONResponse(
@@ -102,6 +121,7 @@ async def global_exception_handler(request: Request, exc: Exception):
                 "message": str(exc),
             }
         },
+        headers=cors_headers,
     )
 
 
