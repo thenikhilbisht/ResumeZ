@@ -54,7 +54,11 @@ def create_database_engine():
         # psycopg (v3) and psycopg2 dialects take 'connect_timeout'
         connect_args = {"connect_timeout": 15}
         if "sslmode=" not in normalized_url:
-            connect_args["sslmode"] = "require"
+            requires_ssl = any(
+                host_hint in normalized_url
+                for host_hint in ("supabase", ".render.com", "neon.tech", "amazonaws.com")
+            )
+            connect_args["sslmode"] = "require" if requires_ssl else "prefer"
         engine_kwargs["connect_args"] = connect_args
         engine_kwargs["pool_size"] = 5
         engine_kwargs["max_overflow"] = 10

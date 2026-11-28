@@ -1,4 +1,7 @@
 """Main FastAPI application entry point for ResumeZ AI."""
+from contextlib import asynccontextmanager
+import logging
+
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -6,11 +9,28 @@ from fastapi.responses import JSONResponse
 from app.api.admin import admin_router
 from app.api.routes import router
 from app.core.config import settings
+from app.core.database import engine, get_db
+from app.core.init_db import init_db
+
+logger = logging.getLogger("resumez.app")
+
+
+@asynccontextmanager
+async def lifespan(app_instance: FastAPI):
+    """Initialize database schema on startup when a database engine is configured."""
+    if engine is not None and app_instance.dependency_overrides.get(get_db) is None:
+        try:
+            init_db()
+        except Exception as exc:
+            logger.warning("Startup database initialization failed: %s", exc)
+    yield
+
 
 app = FastAPI(
     title=settings.app_name,
     description="Backend API for the ResumeZ AI platform",
     version=settings.app_version,
+    lifespan=lifespan,
 )
 
 app.add_middleware(
@@ -30,6 +50,7 @@ def root_health_check():
         "status": "healthy",
         "service": settings.app_name,
         "environment": settings.environment,
+        "database_configured": engine is not None,
     }
 
 

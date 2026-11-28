@@ -22,7 +22,19 @@ services:
       - key: GEMINI_API_KEY
         sync: false
       - key: GEMINI_MODEL
-        value: gemini-3.8-flash
+        value: gemini-3.5-flash-lite
+      - key: AGENT_ROUTER_API_KEY
+        sync: false
+      - key: AGENT_ROUTER_API_KEYS
+        sync: false
+      - key: AGENT_ROUTER_BASE_URL
+        value: https://agentrouter.org/v1
+      - key: AGENT_ROUTER_MODEL
+        value: deepseek-v4-flash
+      - key: AI_PROVIDER
+        value: auto
+      - key: GITHUB_TOKEN
+        sync: false
       - key: FRONTEND_ORIGIN
         sync: false
       - key: CORS_ORIGINS
