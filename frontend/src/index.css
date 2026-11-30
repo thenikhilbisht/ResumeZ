@@ -77,9 +77,13 @@
 html {
   scroll-behavior: smooth;
   height: 100%;
+  width: 100%;
+  max-width: 100%;
 }
 
 body {
+  width: 100%;
+  max-width: 100%;
   min-height: 100vh;
   background-color: var(--bg-base);
   background-image: 
@@ -92,7 +96,6 @@ body {
   line-height: 1.55;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  overflow-x: hidden;
 }
 
 #root {

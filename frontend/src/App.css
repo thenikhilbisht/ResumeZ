@@ -936,7 +936,7 @@
 /* Features Grid */
 .features-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
   gap: 24px;
 }
 
@@ -1008,7 +1008,7 @@
 /* Templates Section */
 .templates-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
   gap: 24px;
 }
 
@@ -2479,7 +2479,7 @@
 /* --------------------------------------------------------------------------
    Responsive Breakpoints
    -------------------------------------------------------------------------- */
-@media (max-width: 768px) {
+@media (max-width: 1024px) {
   .desktop-nav {
     display: none;
   }
@@ -7922,7 +7922,7 @@
 /* Question Cards Grid */
 .question-cards-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(360px, 100%), 1fr));
   gap: 18px;
 }
 
@@ -10646,7 +10646,7 @@
 }
 
 .strategy-info {
-  flex: 1 1 500px;
+  flex: 1 1 min(500px, 100%);
   min-width: 0;
 }
 
@@ -12528,4 +12528,65 @@
   .subject-item {
     padding: 12px;
   }
+
+  .progress-radial-box {
+    min-width: 0;
+    width: 100%;
+  }
+}
+
+/* Large Desktop (1600px - 1920px+): utilize wider screen space cleanly */
+@media (min-width: 1536px) {
+  .navbar-container,
+  .product-nav-container,
+  .ai-writing-container,
+  .job-matcher-container,
+  .career-roadmap-container,
+  .utilities-container,
+  .interview-prep-container,
+  .dashboard-container,
+  .ats-container,
+  .github-container,
+  .gallery-container {
+    max-width: 1440px;
+  }
+}
+
+/* Global Flex/Grid Shrink & AI Dynamic Content Containment */
+.ats-analyzer-root,
+.github-analyzer-page,
+.interview-prep-page,
+.dashboard-page,
+.gallery-page,
+.public-resume-page,
+.settings-page,
+.editor-preview-container,
+.preview-canvas-wrapper,
+.resume-preview-viewport,
+.modal-content,
+.modal-card,
+.match-column,
+.matcher-overview-card,
+.strategy-banner-card,
+.roadmap-form-card,
+.job-matcher-form-card,
+.calc-card,
+.salary-results-card,
+.security-status-card,
+.qr-controls-card,
+.qr-output-card,
+.interview-question-card {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: break-word;
+}
+
+.ai-tabs-strip,
+.utilities-tabs-strip,
+.product-nav-container {
+  max-width: 100%;
+}
+
+.cta-glow {
+  max-width: 100%;
 }
