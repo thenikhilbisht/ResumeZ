@@ -17,6 +17,7 @@ export default function ResumePreview({ resumeData, template, zoom = 1 }) {
           transformOrigin: 'top center',
         }}
       >
+        <div className="resume-print-frame" aria-hidden="true" />
         {selectedTemplate === 'classic' && <ClassicTemplate resumeData={resumeData} />}
         {selectedTemplate === 'minimal' && <MinimalTemplate resumeData={resumeData} />}
         {selectedTemplate === 'executive' && <ExecutiveTemplate resumeData={resumeData} />}
@@ -27,6 +28,9 @@ export default function ResumePreview({ resumeData, template, zoom = 1 }) {
           selectedTemplate !== 'technical' && (
             <ModernTemplate resumeData={resumeData} />
           )}
+        <div className="resume-print-footer">
+          Created with ResumeZ | resume-z.netlify.app
+        </div>
       </div>
     </div>
   );
