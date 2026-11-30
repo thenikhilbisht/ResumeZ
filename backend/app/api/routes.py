@@ -751,6 +751,35 @@ def analyze_resume_text_or_record(
         )
 
 
+def _extract_optional_text_for_ai(
+    db: Session,
+    user_id: int,
+    resume_id: int | None,
+    resume_text: str | None,
+    fallback_context: str = "",
+) -> str:
+    """
+    Extracts candidate resume text when resume_id or resume_text is provided,
+    and falls back to structured prompt context when neither is supplied.
+    """
+    if resume_id:
+        resume = (
+            db.query(Resume)
+            .filter(Resume.id == resume_id, Resume.user_id == user_id)
+            .first()
+        )
+        if not resume:
+            raise HTTPException(status_code=404, detail="Resume record not found.")
+        text_content = _resume_data_to_text(resume.resume_data or {})
+        if text_content.strip():
+            return text_content
+
+    if resume_text and resume_text.strip():
+        return resume_text.strip()
+
+    return fallback_context.strip() or "No separate resume provided; rely on the user's supplied role and prompt details."
+
+
 # --------------------------------------------------
 # Gemini AI Assistant Endpoints
 # --------------------------------------------------
@@ -785,6 +814,35 @@ def _extract_text_for_ai(
             status_code=400,
             detail="Either 'resume_id' or 'resume_text' must be provided.",
         )
+
+
+def _extract_optional_text_for_ai(
+    db: Session,
+    user_id: int,
+    resume_id: int | None,
+    resume_text: str | None,
+    fallback_context: str = "",
+) -> str:
+    """
+    Extracts candidate resume text when resume_id or resume_text is provided,
+    and falls back to structured prompt context when neither is supplied.
+    """
+    if resume_id:
+        resume = (
+            db.query(Resume)
+            .filter(Resume.id == resume_id, Resume.user_id == user_id)
+            .first()
+        )
+        if not resume:
+            raise HTTPException(status_code=404, detail="Resume record not found.")
+        text_content = _resume_data_to_text(resume.resume_data or {})
+        if text_content.strip():
+            return text_content
+
+    if resume_text and resume_text.strip():
+        return resume_text.strip()
+
+    return fallback_context.strip() or "No separate resume provided; rely on the user's supplied role and prompt details."
 
 
 @router.get(
@@ -1057,7 +1115,18 @@ def generate_resume_summaries(
 ):
     """Generates 3 grounded resume summaries across strategic, metrics-driven, and technical tones."""
     GeminiAIService.check_rate_limit(current_user.id)
-    text_content = _extract_text_for_ai(db, current_user.id, payload.resume_id, payload.resume_text)
+    fallback_parts = [
+        f"Target Role: {payload.target_role}" if payload.target_role else "",
+        f"Years of Experience: {payload.years_of_experience}" if payload.years_of_experience else "",
+        f"Key Specialties: {', '.join(payload.key_specialties)}" if payload.key_specialties else "",
+    ]
+    text_content = _extract_optional_text_for_ai(
+        db,
+        current_user.id,
+        payload.resume_id,
+        payload.resume_text,
+        fallback_context="\n".join(p for p in fallback_parts if p),
+    )
     return GeminiAIService.generate_summary(payload, text_content)
 
 
@@ -1072,7 +1141,17 @@ def generate_targeted_cover_letter(
 ):
     """Generates an authentic, job-specific cover letter linking verified candidate achievements to requirements."""
     GeminiAIService.check_rate_limit(current_user.id)
-    text_content = _extract_text_for_ai(db, current_user.id, payload.resume_id, payload.resume_text)
+    fallback_context = (
+        f"Applying for {payload.job_title} at {payload.company_name}. "
+        f"Tailor the letter to the job description requirements without inventing fake employers."
+    )
+    text_content = _extract_optional_text_for_ai(
+        db,
+        current_user.id,
+        payload.resume_id,
+        payload.resume_text,
+        fallback_context=fallback_context,
+    )
     return GeminiAIService.generate_cover_letter(payload, text_content)
 
 
@@ -1087,7 +1166,18 @@ def generate_job_application_email(
 ):
     """Creates compelling subject lines and professional drafts for applications, follow-ups, and referrals."""
     GeminiAIService.check_rate_limit(current_user.id)
-    text_content = _extract_text_for_ai(db, current_user.id, payload.resume_id, payload.resume_text)
+    fallback_parts = [
+        f"Target Job Title: {payload.job_title}",
+        f"Company: {payload.company_name}",
+        f"Key Hook / Angle: {payload.key_hook}" if payload.key_hook else "",
+    ]
+    text_content = _extract_optional_text_for_ai(
+        db,
+        current_user.id,
+        payload.resume_id,
+        payload.resume_text,
+        fallback_context="\n".join(p for p in fallback_parts if p),
+    )
     return GeminiAIService.generate_job_email(payload, text_content)
 
 
@@ -1102,7 +1192,18 @@ def optimize_linkedin_profile(
 ):
     """Generates high-converting headlines, an engaging About section, and essential search keywords."""
     GeminiAIService.check_rate_limit(current_user.id)
-    text_content = _extract_text_for_ai(db, current_user.id, payload.resume_id, payload.resume_text)
+    fallback_parts = [
+        f"Target Role: {payload.target_role}",
+        f"Current Headline: {payload.current_headline}" if payload.current_headline else "",
+        f"Current About: {payload.current_about}" if payload.current_about else "",
+    ]
+    text_content = _extract_optional_text_for_ai(
+        db,
+        current_user.id,
+        payload.resume_id,
+        payload.resume_text,
+        fallback_context="\n".join(p for p in fallback_parts if p),
+    )
     return GeminiAIService.optimize_linkedin(payload, text_content)
 
 

@@ -202,7 +202,7 @@ class AILinkedInOptimizeResponse(BaseModel):
 class AIBioGenRequest(BaseModel):
     full_name: str = Field(min_length=1, max_length=100)
     current_role: str = Field(min_length=2, max_length=150)
-    background_highlights: str = Field(min_length=10, max_length=2000)
+    background_highlights: str = Field(min_length=3, max_length=2000)
     perspective: str = Field(default="third_person", description="'first_person' | 'third_person'")
 
 

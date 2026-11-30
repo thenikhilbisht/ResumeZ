@@ -394,3 +394,89 @@ def test_ai_provider_error_503_returns_safe_503(ai_auth_client):
             assert response.status_code == 503
             assert "high upstream demand" in response.json()["detail"].lower()
 
+
+def test_ai_writing_tools_work_without_resume_id_or_resume_text(ai_auth_client):
+    client, _ = ai_auth_client
+
+    with patch.object(
+        GeminiAIService,
+        "_execute_prompt",
+        side_effect=[
+            json.dumps({
+                "email_type": "application",
+                "subject_lines": ["Application for Backend Engineer"],
+                "email_body": "Hello team, I am excited to apply.",
+                "etiquette_tips": ["Follow up after 5 business days."],
+            }),
+            json.dumps({
+                "target_role": "ML Engineer",
+                "headline_options": ["ML Engineer | Python & PyTorch"],
+                "optimized_about": "Building production ML systems.",
+                "key_keywords_to_include": ["PyTorch", "MLOps"],
+                "section_advice": ["Highlight deployed models."],
+            }),
+            json.dumps({
+                "target_role": "Backend Engineer",
+                "options": [
+                    {
+                        "tone": "Professional",
+                        "summary_text": "Backend Engineer with 4+ years of experience.",
+                        "target_audience": "Recruiters",
+                    }
+                ],
+            }),
+            json.dumps({
+                "subject_line": "Application for Backend Engineer",
+                "salutation": "Dear Hiring Team,",
+                "opening_paragraph": "I am writing to apply.",
+                "body_paragraphs": ["Experienced in FastAPI."],
+                "closing_paragraph": "Thank you for your time.",
+                "sign_off": "Sincerely,",
+                "full_markdown": "Dear Hiring Team,\n\nI am writing to apply.",
+            }),
+            json.dumps({
+                "full_name": "Alex",
+                "bios": [
+                    {
+                        "context": "Short",
+                        "bio_text": "Alex is a Software Engineer.",
+                        "character_count": 28,
+                    }
+                ],
+            }),
+        ],
+    ):
+        r1 = client.post(
+            f"{settings.api_v1_prefix}/ai/job-email",
+            json={"email_type": "application", "company_name": "Acme", "job_title": "Backend Engineer"},
+        )
+        assert r1.status_code == 200, r1.text
+
+        r2 = client.post(
+            f"{settings.api_v1_prefix}/ai/linkedin-optimize",
+            json={"target_role": "ML Engineer"},
+        )
+        assert r2.status_code == 200, r2.text
+
+        r3 = client.post(
+            f"{settings.api_v1_prefix}/ai/summary-generator",
+            json={"target_role": "Backend Engineer", "years_of_experience": "4+ years"},
+        )
+        assert r3.status_code == 200, r3.text
+
+        r4 = client.post(
+            f"{settings.api_v1_prefix}/ai/cover-letter",
+            json={
+                "company_name": "Acme",
+                "job_title": "Backend Engineer",
+                "job_description": "Looking for a Python and FastAPI backend engineer to build APIs.",
+            },
+        )
+        assert r4.status_code == 200, r4.text
+
+        r5 = client.post(
+            f"{settings.api_v1_prefix}/ai/bio-generator",
+            json={"full_name": "Alex", "current_role": "Engineer", "background_highlights": "Python"},
+        )
+        assert r5.status_code == 200, r5.text
+

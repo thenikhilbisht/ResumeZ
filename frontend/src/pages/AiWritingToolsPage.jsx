@@ -599,7 +599,6 @@ export default function AiWritingToolsPage() {
                   value={summaryText}
                   onChange={(e) => setSummaryText(e.target.value)}
                   placeholder="Paste background highlights, key technical accomplishments, or import from your saved profile..."
-                  required
                 />
               </div>
 
@@ -914,7 +913,24 @@ export default function AiWritingToolsPage() {
               </div>
 
               <div className="form-group">
-                <label htmlFor="email-hook">Specific Angle or Key Hook (Optional)</label>
+                <div className="label-row">
+                  <label htmlFor="email-hook">Specific Angle or Key Hook (Optional)</label>
+                  {resumes.length > 0 && (
+                    <select
+                      className="inline-select"
+                      value={selectedResumeId}
+                      onChange={(e) => handleImportResume(e.target.value, () => {})}
+                      aria-label="Import resume for job email"
+                    >
+                      <option value="">-- Optional: Attach Saved Resume --</option>
+                      {resumes.map((r) => (
+                        <option key={r.id} value={r.id}>
+                          {r.title}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </div>
                 <input
                   id="email-hook"
                   type="text"
@@ -1021,7 +1037,24 @@ export default function AiWritingToolsPage() {
 
             <form onSubmit={handleLinkedInSubmit} className="ai-form-card">
               <div className="form-group">
-                <label htmlFor="li-role">Target Role</label>
+                <div className="label-row">
+                  <label htmlFor="li-role">Target Role</label>
+                  {resumes.length > 0 && (
+                    <select
+                      className="inline-select"
+                      value={selectedResumeId}
+                      onChange={(e) => handleImportResume(e.target.value, () => {})}
+                      aria-label="Import resume for LinkedIn optimizer"
+                    >
+                      <option value="">-- Optional: Attach Saved Resume --</option>
+                      {resumes.map((r) => (
+                        <option key={r.id} value={r.id}>
+                          {r.title}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </div>
                 <input
                   id="li-role"
                   type="text"
